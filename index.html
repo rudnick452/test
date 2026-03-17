@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Layton Puzzle 118 - Reset Button Added</title>
+    <style>
+        :root { --u: 45px; } 
+        body { background-color: #1a1a1a; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; user-select: none; }
+        #game-box { position: relative; background: #3d2b1f; padding: 20px; border-radius: 10px; border: 4px solid #7d5a3e; box-shadow: 0 0 50px rgba(0,0,0,0.8); }
+        
+        /* 헤더 구성 수정: 우측 섹션을 세로 정렬로 변경 */
+        #header { display: flex; justify-content: space-between; color: #f1c40f; font-weight: bold; margin-bottom: 15px; font-size: 18px; }
+        .header-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+        
+        #move-display { background: #000; padding: 5px 15px; border: 2px solid #5d4037; border-radius: 5px; color: #fff; font-family: 'Courier New', monospace; }
+        
+        /* 리셋 버튼 스타일 */
+        .btn-reset { 
+            background: #5d4037; color: #f1c40f; border: 2px solid #7d5a3e; padding: 4px 12px; 
+            border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; transition: background 0.2s;
+        }
+        .btn-reset:hover { background: #7d5a3e; color: #fff; }
+        .btn-reset:active { background: #3d2b1f; }
+
+        #board-container {
+            position: relative; width: calc(var(--u) * 6); height: calc(var(--u) * 8);
+            background: #222; margin: 0 auto;
+            clip-path: polygon(
+                33.3% 0%, 66.6% 0%, 66.6% 25%, 100% 25%, 100% 50%, 83.3% 50%, 83.3% 75%, 66.6% 75%, 66.6% 100%, 33.3% 100%, 33.3% 75%, 16.6% 75%, 16.6% 50%, 0% 50%, 0% 25%, 33.3% 25%
+            );
+        }
+
+        .block { position: absolute; cursor: grab; transition: transform 0.05s linear; filter: drop-shadow(2px 2px 4px rgba(0,0,0,0.5)); }
+        .block:active { cursor: grabbing; z-index: 100; }
+        .cell { position: absolute; width: var(--u); height: var(--u); border: 2px solid rgba(0,0,0,0.2); box-sizing: border-box; border-radius: 4px; }
+        
+        .trash .cell { background: #8d6e63; border: 3px solid #5d4037; }
+        .purple .cell { background: #9b59b6; }
+        .orange .cell { background: #e67e22; }
+        .yellow .cell { background: #f1c40f; }
+        .green .cell { background: #27ae60; }
+        .blue-i .cell { background: #3498db; }
+        
+        #goal-line { position: absolute; bottom: 0; left: calc(var(--u) * 2); width: calc(var(--u) * 2); height: 8px; background: #3498db; z-index: 5; opacity: 0.6; }
+    </style>
+</head>
+<body>
+
+<div id="game-box">
+    <div id="header">
+        <span>PUZZLE 118</span>
+        <div class="header-right">
+            <div id="move-display">0000</div>
+            <button class="btn-reset" onclick="init()">RESET</button>
+        </div>
+    </div>
+    <div id="board-container">
+        <div id="goal-line"></div>
+    </div>
+</div>
+
+<script>
+    const board = document.querySelector('#board-container');
+    const moveDisplay = document.getElementById('move-display');
+    const U = 45; 
+    let moves = 0;
+    let isDragging = false;
+    let currentTarget = null;
+    let startX, startY, blockStartX, blockStartY;
+    let movedThisTurn = false;
+
+    const blockConfigs = [
+        { id: 'T', type: 'trash', cells: [[0,0],[1,0],[0,1],[1,1]], x: 2, y: 0 },
+        { id: 'L1', type: 'purple', cells: [[0,0],[1,0],[1,1]], x: 1, y: 3 }, 
+        { id: 'L2', type: 'orange', cells: [[0,0],[1,0],[0,1]], x: 3, y: 3 }, 
+        { id: 'L3', type: 'yellow', cells: [[0,1],[1,1],[0,0]], x: 1, y: 4 }, 
+        { id: 'L4', type: 'green', cells: [[0,1],[1,1],[1,0]], x: 3, y: 4 }, 
+        { id: 'I1', type: 'blue-i', cells: [[0,0],[1,0]], x: 2, y: 6 }
+    ];
+
+    let blocks = [];
+
+    function init() {
+        moves = 0;
+        moveDisplay.innerText = '0000';
+        blocks = JSON.parse(JSON.stringify(blockConfigs));
+        render();
+    }
+
+    function render() {
+        board.innerHTML = '<div id="goal-line"></div>';
+        blocks.forEach((b, idx) => {
+            const div = document.createElement('div');
+            div.className = `block ${b.type}`;
+            div.style.left = `${b.x * U}px`;
+            div.style.top = `${b.y * U}px`;
+            
+            b.cells.forEach(c => {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.style.left = `${c[0] * U}px`;
+                cell.style.top = `${c[1] * U}px`;
+                div.appendChild(cell);
+            });
+
+            div.onmousedown = (e) => startDrag(e, idx);
+            board.appendChild(div);
+        });
+    }
+
+    function startDrag(e, idx) {
+        isDragging = true;
+        currentTarget = idx;
+        movedThisTurn = false;
+        startX = e.clientX; startY = e.clientY;
+        blockStartX = blocks[idx].x; blockStartY = blocks[idx].y;
+        document.onmousemove = drag;
+        document.onmouseup = stopDrag;
+    }
+
+    function drag(e) {
+        if (!isDragging) return;
+        const b = blocks[currentTarget];
+        const targetX = blockStartX + Math.round((e.clientX - startX) / U);
+        const targetY = blockStartY + Math.round((e.clientY - startY) / U);
+
+        let changed = false;
+        while (b.x !== targetX) {
+            const step = Math.sign(targetX - b.x);
+            if (canMoveTo(currentTarget, b.x + step, b.y)) { b.x += step; changed = true; movedThisTurn = true; } else break;
+        }
+        while (b.y !== targetY) {
+            const step = Math.sign(targetY - b.y);
+            if (canMoveTo(currentTarget, b.x, b.y + step)) { b.y += step; changed = true; movedThisTurn = true; } else break;
+        }
+        if (changed) render();
+    }
+
+    function canMoveTo(idx, nx, ny) {
+        const b = blocks[idx];
+        for (let c of b.cells) { if (!isInsideMap(nx + c[0], ny + c[1])) return false; }
+        for (let i = 0; i < blocks.length; i++) {
+            if (i === idx) continue;
+            const target = blocks[i];
+            for (let bc of b.cells) {
+                for (let tc of target.cells) { if (nx + bc[0] === target.x + tc[0] && ny + bc[1] === target.y + tc[1]) return false; }
+            }
+        }
+        return true;
+    }
+
+    function isInsideMap(x, y) {
+        if (x < 0 || x >= 6 || y < 0 || y >= 8) return false;
+        if (y < 2 && (x < 2 || x > 3)) return false; 
+        if (y >= 4 && y < 6 && (x < 1 || x > 4)) return false; 
+        if (y >= 6 && (x < 2 || x > 3)) return false; 
+        return true;
+    }
+
+    function stopDrag() {
+        if (isDragging && movedThisTurn) {
+            const b = blocks[currentTarget];
+            if (b.x !== blockStartX || b.y !== blockStartY) {
+                moves++;
+                moveDisplay.innerText = moves.toString().padStart(4, '0');
+            }
+        }
+        isDragging = false;
+        movedThisTurn = false;
+        document.onmousemove = null;
+        document.onmouseup = null;
+        checkWin();
+    }
+
+    function checkWin() {
+        const trash = blocks.find(b => b.type === 'trash');
+        if (trash.x === 2 && trash.y === 6) {
+            setTimeout(() => {
+                let clearMessage = (moves < 452) ? `당신은 강소연보다 빨리 푸셨습니다! (총 ${moves}회)` : `당신은 강쏘밑입니다! 훈수금지! (총 ${moves}회)`;
+                alert(clearMessage);
+                init();
+            }, 300);
+        }
+    }
+
+    init();
+</script>
+</body>
+</html>
